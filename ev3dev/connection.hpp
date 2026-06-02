@@ -39,7 +39,7 @@ struct PACKED SensorPacket { //structure to hold packets for sensor data without
     int16_t gyro; //12/4 fixed point, big endian
     uint8_t ir_prox;
     int8_t ir_angle;
-    uint8_t timestamp;
+    uint8_t battery;
     uint8_t crc;
 };
 

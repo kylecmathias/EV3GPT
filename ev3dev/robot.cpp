@@ -29,6 +29,8 @@ Robot::~Robot() {
             if (fds.sensors[i][j] != -1) close(fds.sensors[i][j]);
         }
     }
+    if (fds.battery[VOLTAGE] != -1) close(fds.battery[VOLTAGE]);
+    if (fds.battery[CURRENT] != -1) close(fds.battery[CURRENT]);
 }
 
 void Robot::matchPorts() {
@@ -99,6 +101,9 @@ void Robot::matchPorts() {
             }
         }
     }
+    std::string battery_path = BATTERY_BASE_STR;
+    fds.battery[VOLTAGE] = open((battery_path + "/voltage_now").c_str(), O_RDONLY | O_CLOEXEC);
+    fds.battery[CURRENT] = open((battery_path + "/current_now").c_str(), O_RDONLY | O_CLOEXEC);
 }
 
 void Robot::initSensor(int portIndex, SensorConfig config) {
@@ -116,8 +121,7 @@ void Robot::initSensor(int portIndex, SensorConfig config) {
 }
 
 int Robot::readSensor(int portIndex, int valueIndex) {
-    if (portIndex < 0 || portIndex >= MAX_PORT || valueIndex < 0 || valueIndex >= SENSOR_DEPTH || fds.sensors[portIndex][valueIndex] == -1) 
-        return -1;
+    if (portIndex < 0 || portIndex >= MAX_PORT || valueIndex < 0 || valueIndex >= SENSOR_DEPTH || fds.sensors[portIndex][valueIndex] == -1) return -1;
 
     char buf[SENSOR_BUF_SIZE];
 
@@ -131,6 +135,42 @@ int Robot::readSensor(int portIndex, int valueIndex) {
     }
     std::cout << "Error reading sensor " << (portIndex == 0 ? "Color" : portIndex == 1 ? "Gyro" : portIndex == 2 ? "Ultrasonic" : "Infrared") << " at value:" << valueIndex << "\n";
     return -1;
+}
+
+BatteryReadings Robot::readBattery() {
+    BatteryReadings readings = {0.0f, 0.0f, false, false};
+
+    if (fds.battery[VOLTAGE] < 0 || fds.battery[CURRENT] < 0) return readings;
+
+    char buf[SENSOR_BUF_SIZE];
+
+    lseek(fds.battery[VOLTAGE], 0, SEEK_SET);
+    ssize_t bytesRead = read(fds.battery[VOLTAGE], buf, sizeof(buf) - 1);
+
+    if (bytesRead > 0) {
+        buf[bytesRead] = '\0';
+        readings.voltage = asciitoint(buf) / DIV_UV; 
+        readings.VreadOK = true;
+    }
+    else {
+        readings.VreadOK = false;
+    }
+
+    memset(buf, 0, sizeof(buf));
+
+    lseek(fds.battery[CURRENT], 0, SEEK_SET);
+    bytesRead = read(fds.battery[CURRENT], buf, sizeof(buf) - 1);
+
+    if (bytesRead > 0) {
+        buf[bytesRead] = '\0';
+        readings.current = asciitoint(buf) / DIV_MA; 
+        readings.CreadOK = true;
+    }
+    else {
+        readings.CreadOK = false;
+    }
+
+    return readings;
 }
 
 void Robot::writeMotor(int portIndex, int speed) {

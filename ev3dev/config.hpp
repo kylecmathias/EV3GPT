@@ -23,6 +23,8 @@
 #include <cstring>
 #include <condition_variable>
 #include <cstdint>
+#include <cmath>
+#include <algorithm>
 
 inline constexpr size_t MOTOR_COMMAND_QUEUE_SIZE = 8;
 inline constexpr uint32_t SLEEP_TIME_U = 10000;
@@ -34,6 +36,8 @@ inline constexpr uint8_t EMERGENCY_THREAD_PRIORITY = 90;
 
 inline constexpr float DIV_NS = 1e9f;
 inline constexpr float MUL_MS = 1e3f;
+inline constexpr float DIV_UV = 1e6f;
+inline constexpr float DIV_MA = 1e3f;
 
 inline constexpr const char JETSON_ADDRESS[] = "10.0.0.47";
 inline constexpr uint16_t RECV_PORT = 8888;

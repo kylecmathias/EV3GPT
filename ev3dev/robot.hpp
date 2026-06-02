@@ -21,6 +21,7 @@
 
 inline constexpr const char MOTOR_BASE_STR[] = "/sys/class/tacho-motor/motor";
 inline constexpr const char SENSOR_BASE_STR[] = "/sys/class/lego-sensor/sensor";
+inline constexpr const char BATTERY_BASE_STR[] = "/sys/class/power_supply/lego-ev3-battery";
 inline constexpr size_t MAX_DEVICE_FOLDERS = 30;
 inline constexpr size_t MAX_PORT = 4;
 inline constexpr size_t SENSOR_DEPTH = 2;
@@ -36,6 +37,8 @@ inline constexpr uint8_t COLOR = SENSOR_1;
 inline constexpr uint8_t GYRO = SENSOR_2;
 inline constexpr uint8_t ULTRASONIC = SENSOR_3;
 inline constexpr uint8_t INFRARED = SENSOR_4;
+inline constexpr uint8_t VOLTAGE = 0;
+inline constexpr uint8_t CURRENT = 1;
 
 inline constexpr bool IR_PROX = 1;
 inline constexpr bool IR_ANGLE = 0;
@@ -145,6 +148,14 @@ struct PortFDs {
     int speed[MAX_PORT];   
     int command[MAX_PORT]; 
     int stop[MAX_PORT];
+    int battery[2];
+};
+
+struct BatteryReadings {
+    float voltage;
+    float current;
+    bool VreadOK: 1;
+    bool CreadOK: 1;
 };
 
 class Robot {
@@ -162,6 +173,7 @@ class Robot {
         ~Robot(); 
         void initSensor(int portIndex, SensorConfig config);
         int readSensor(int portIndex, int valueIndex = 0); 
+        BatteryReadings readBattery();
         void writeMotor(int portIndex, int speed);
         void executeMotorCommands(MotorCommand command);
         void resetGyro();

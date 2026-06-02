@@ -30,6 +30,9 @@ bool receive_motor_packet(int sockfd, MotorCommand *command) {
             printf("Error receiving packet: %s\n", strerror(errno));
             fflush(stdout);
         }
+        if (recv_len > 0 && !(packet.header & (1 << 7))) {
+            printf("Packet header mismatch, expected 0x80, got %x", packet.header);
+        }
         return false;
     }
 
