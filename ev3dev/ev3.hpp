@@ -32,5 +32,5 @@ namespace BatteryCompression {
     
 }
 
-int test_connection(const int sockfd);
+int test_connection(Connection* jetson_connection);
 uint8_t encode_battery(BatteryReadings reading);

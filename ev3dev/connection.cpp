@@ -1,6 +1,6 @@
 #include "connection.hpp"
 
-uint8_t crc8(const uint8_t *data, size_t len) {
+uint8_t Connection::crc8(const uint8_t *data, size_t len) {
     uint8_t crc = CRC_INIT;
     for (size_t i = 0; i < len; i++) {
         crc ^= data[i];
@@ -12,44 +12,15 @@ uint8_t crc8(const uint8_t *data, size_t len) {
     return crc;
 }
 
-void pack_sensor_data(SensorPacket *packet, float gyro) {
-    int16_t gyro_fp = (int16_t)(gyro * GYRO_FP);
+void Connection::packSensorData(SensorPacket *packet, float gyro) {
+    int16_t gyro_fp = static_cast<int16_t>(gyro * GYRO_FP);
 
     packet->gyro = htons(gyro_fp);
     
-    packet->crc = crc8((uint8_t*)packet, PAYLOAD_SIZE);
+    packet->crc = crc8(reinterpret_cast<const uint8_t*>(packet), PAYLOAD_SIZE);
 }
 
-bool receive_motor_packet(int sockfd, MotorCommand *command) {
-    MotorPacket packet;
-    
-    ssize_t recv_len = recv(sockfd, &packet, sizeof(packet), MSG_DONTWAIT);
-    
-    if (recv_len != sizeof(MotorPacket) || !(packet.header & (1 << 7))) {
-        if (recv_len == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
-            printf("Error receiving packet: %s\n", strerror(errno));
-            fflush(stdout);
-        }
-        if (recv_len > 0 && !(packet.header & (1 << 7))) {
-            printf("Packet header mismatch, expected 0x80, got %x", packet.header);
-        }
-        return false;
-    }
-
-    uint8_t expected_crc = crc8((uint8_t *)&packet, PAYLOAD_SIZE);
-
-    if (expected_crc != packet.crc) {
-        printf("Expected crc: %u, got: %u\n", expected_crc, packet.crc);
-        fflush(stdout);
-        return false;
-    }
-
-    *command = unpack_motor_data(&packet);
-    if (IGNORE_NO_SYNC) command->sync = true;
-    return true;
-}
-
-MotorCommand unpack_motor_data(const MotorPacket *packet) {
+MotorCommand Connection::unpackMotorData(const MotorPacket *packet) {
     MotorCommand command;
 
     command.ports = (packet->header & PORT_MASK) >> MTR_SHIFT;
@@ -69,38 +40,76 @@ MotorCommand unpack_motor_data(const MotorPacket *packet) {
     return command;
 }
 
-void send_sensor_packet(int sockfd, const SensorPacket *packet) {
-    if (send(sockfd, packet, sizeof(SensorPacket), 0) < 0) perror("Error sending packet");
+Connection::Connection() {}
+
+Connection::~Connection() {
+    close(main_sockfd);
 }
 
-int init_connection(struct sockaddr_in *dest_addr, const char *ip, uint16_t port) {
+void Connection::initConnection(const char *ip, uint16_t port) {
+    if (connected) return;
     int sockfd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sockfd < 0) return -1;
+    if (sockfd < 0) throw std::runtime_error("Failed to create a socket");
 
-    struct sockaddr_in local_addr;
-    memset(&local_addr, 0, sizeof(local_addr));
+    sockaddr_in local_addr{};
     local_addr.sin_family = AF_INET;
     local_addr.sin_addr.s_addr = INADDR_ANY; 
     local_addr.sin_port = htons(port);       
 
-    if (bind(sockfd, (struct sockaddr *)&local_addr, sizeof(local_addr)) < 0) {
-        perror("Bind failed");
+    if (bind(sockfd, reinterpret_cast<sockaddr*>(&local_addr), sizeof(local_addr)) < 0) {
         close(sockfd);
-        return -1;
+        throw std::runtime_error("Failed to bind localhost socket");
     }
 
-    dest_addr->sin_family = AF_INET;
-    dest_addr->sin_port = htons(port);
+    sockaddr_in dest_addr{};
+    dest_addr.sin_family = AF_INET;
+    dest_addr.sin_port = htons(port);
 
-    if (inet_pton(AF_INET, ip, &dest_addr->sin_addr) <= 0) {
-        return -1;
-    }
-
-    if (connect(sockfd, (struct sockaddr *)dest_addr, sizeof(*dest_addr)) < 0) {
-        perror("connect");
+    if (inet_pton(AF_INET, ip, &dest_addr.sin_addr) <= 0) {
         close(sockfd);
-        return -1;
+        throw std::runtime_error("Invalid address family");
     }
 
-    return sockfd;
+    if (connect(sockfd, reinterpret_cast<sockaddr*>(&dest_addr), sizeof(dest_addr)) < 0) {
+        close(sockfd);
+        throw std::runtime_error("Failed to connect socket to jetson");
+    }
+    
+    main_sockfd = sockfd;
+    connected = true;
+}
+
+bool Connection::receiveMotorPacket(MotorCommand *command) {
+    if (!connected) throw std::runtime_error("Attempted to receive without establishing connection");
+    MotorPacket packet;
+    
+    ssize_t recv_len = recv(main_sockfd, &packet, sizeof(packet), MSG_DONTWAIT);
+    
+    if (recv_len != sizeof(MotorPacket) || !(packet.header & (1 << 7))) {
+        if (recv_len == -1 && errno != EAGAIN && errno != EWOULDBLOCK) {
+            printf("Error receiving packet: %s, %d\n", strerror(errno), main_sockfd);
+            fflush(stdout);
+        }
+        if (recv_len > 0 && !(packet.header & (1 << 7))) {
+            printf("Packet header mismatch, expected 0x80, got %x", packet.header);
+        }
+        return false;
+    }
+
+    uint8_t expected_crc = crc8(reinterpret_cast<const uint8_t*>(&packet), PAYLOAD_SIZE);
+
+    if (expected_crc != packet.crc) {
+        printf("Expected crc: %u, got: %u\n", expected_crc, packet.crc);
+        fflush(stdout);
+        return false;
+    }
+
+    *command = unpackMotorData(&packet);
+    if (IGNORE_NO_SYNC) command->sync = true;
+    return true;
+}
+
+void Connection::sendSensorPacket(const SensorPacket *packet) {
+    if (!connected) throw std::runtime_error("Attempted to send without establishing connection");
+    if (send(main_sockfd, packet, sizeof(SensorPacket), 0) < 0) perror("Error sending packet");
 }

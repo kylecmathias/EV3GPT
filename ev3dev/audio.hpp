@@ -17,12 +17,13 @@ struct AudioQueue {
     int head;
     int tail;
     int count;
-    pthread_mutex_t mutex;
-    pthread_cond_t cond;
+    std::mutex mutex;
+    std::condition_variable cond;
 };
 
 void audio_queue_init(AudioQueue *queue); //initialize audio queue of size AUDIO_QUEUE_SIZE
 bool audio_queue_push(AudioQueue *queue, const AudioPacket *packet); //add item to end of audio queue
 bool audio_queue_pop(AudioQueue *queue, AudioPacket *packet); //get next item in audio queue
-void* audio_receiver(void* arg); 
-void* audio_player(void* arg);
+
+inline AudioQueue audio_queue;
+inline uint8_t current_priority = 0;

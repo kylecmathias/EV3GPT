@@ -8,20 +8,23 @@
 #include <assert.h>
 #include <semaphore.h>
 
-#if defined(__linux__)
+#ifdef __linux__
 #include <unistd.h>
 #include <pthread.h>
 #include <sched.h>
-#endif /* #if defined(__linux__) */
+#endif /* #ifdef __linux__ */
 
 #include <iostream>
 #include <string>
 #include <atomic>
+#include <mutex>
 #include <queue>
 #include <stdexcept>
 #include <fstream>
 #include <cstring>
 #include <condition_variable>
+#include <thread>
+#include <vector>
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
@@ -39,7 +42,7 @@ inline constexpr float MUL_MS = 1e3f;
 inline constexpr float DIV_UV = 1e6f;
 inline constexpr float DIV_MA = 1e3f;
 
-inline constexpr const char JETSON_ADDRESS[] = "10.0.0.47";
+inline constexpr const char JETSON_ADDRESS[] = "10.42.0.163";
 inline constexpr uint16_t RECV_PORT = 8888;
 
 inline constexpr uint16_t AUDIO_PORT = 8889;

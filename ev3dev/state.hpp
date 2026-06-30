@@ -3,14 +3,19 @@
 #include "config.hpp"
 #include "connection.hpp"
 
-inline sem_t queue_sem;
-inline std::atomic<bool> emergency_active{false};
-inline std::atomic<bool> grounded{true};
-inline std::atomic<bool> running{true};
-inline pthread_mutex_t stop_mutex  = PTHREAD_MUTEX_INITIALIZER;
-inline pthread_cond_t  stop_cond   = PTHREAD_COND_INITIALIZER;
+class QueueSemaphore { //wrapper for semaphore used in tasks
+    private:
+        sem_t sem;
+    public:
+        QueueSemaphore(unsigned int value = 0);
+        ~QueueSemaphore();
 
-class MotorCommandRingBuffer {
+        void post();
+        int timedwait(const struct timespec* abs_timeout);
+        int trywait();
+};
+
+class MotorCommandRingBuffer { //class for a ring buffer to store incoming motor commands
     public:
         static constexpr int MAX_ITEMS = MOTOR_COMMAND_QUEUE_SIZE;
 
@@ -26,3 +31,9 @@ class MotorCommandRingBuffer {
 };
 
 inline MotorCommandRingBuffer cmd_queue;
+inline QueueSemaphore queue_sem;
+inline std::atomic<bool> emergency_active{false};
+inline std::atomic<bool> grounded{true};
+inline std::atomic<bool> running{true};
+inline std::mutex stop_mutex;
+inline std::condition_variable stop_cond;

@@ -64,12 +64,23 @@ struct MotorCommand {
     uint8_t stop; //0 for coast, 1 for brake, 2 for hold
 }; //structure to hold motor commands for sending
 
-uint8_t crc8(const uint8_t *data, size_t len); //calculate crc8 checksum for data
-void pack_sensor_data(SensorPacket *packet, float gyro); //pack sensor data into a packet for sending
-bool receive_motor_packet(int sockfd, MotorCommand *command); //receive packet with motor data
-MotorCommand unpack_motor_data(const MotorPacket *packet); //unpack motor data from a received packet and return an array of motor speeds and duration
-void send_sensor_packet(int sockfd, const SensorPacket *packet); //send sensor packet to jetson
-int init_connection(struct sockaddr_in *dest_addr, const char *ip, uint16_t port); //open a connection with the jetson
+class Connection {
+    private:
+        bool connected = false;
+        int main_sockfd = -1;
+    public:
+        static uint8_t crc8(const uint8_t *data, size_t len); //calculate crc8 checksum for data
+        static void packSensorData(SensorPacket *packet, float gyro); //pack sensor data into a packet for sending
+
+        Connection();
+        ~Connection(); //close opened sockfd
+
+        void initConnection(const char *ip, uint16_t port); //open a connection with the jetson
+        bool receiveMotorPacket(MotorCommand *command); //receive packet with motor data
+        void sendSensorPacket(const SensorPacket *packet); //send sensor packet to jetson
+    private:
+         static MotorCommand unpackMotorData(const MotorPacket *packet); //unpack motor data from a received packet and return an array of motor speeds and duration
+};
 
 static_assert(sizeof(SensorPacket) == PACKET_SIZE, "SensorPacket size mismatch");
 static_assert(sizeof(MotorPacket) == PACKET_SIZE, "MotorPacket size mismatch");

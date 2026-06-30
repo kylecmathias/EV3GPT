@@ -1,6 +1,6 @@
 #include "ev3.hpp"
 
-int test_connection(const int sockfd) {
+int test_connection(Connection* jetson_connection) {
     write(STDOUT_FILENO, "Connecting to jetson\n", 21);
 
     MotorCommand handshake;
@@ -9,15 +9,15 @@ int test_connection(const int sockfd) {
     clock_gettime(CLOCK_MONOTONIC, &start);
 
     SensorPacket spam_pack = {0};
-    pack_sensor_data(&spam_pack, 0.0f);
+    Connection::packSensorData(&spam_pack, 0.0f);
 
-    while (!receive_motor_packet(sockfd, &handshake)) {
+    while (!jetson_connection->receiveMotorPacket(&handshake)) {
         clock_gettime(CLOCK_MONOTONIC, &current);
 
         double elapsed = (current.tv_sec - start.tv_sec) + (current.tv_nsec - start.tv_nsec) / DIV_NS;
         if (elapsed > CONNECT_TIMEOUT) return CONNECT_FAIL;
 
-        send_sensor_packet(sockfd, &spam_pack);
+        jetson_connection->sendSensorPacket(&spam_pack);
         
         usleep(THREAD_SLEEP_U);
     }
@@ -67,65 +67,44 @@ int main() {
 
     ev3.resetGyro();
 
-    sem_init(&queue_sem, 0, 0);
+    Connection jetson_connection;
+    jetson_connection.initConnection(JETSON_ADDRESS, RECV_PORT);
 
-    struct sockaddr_in jetson_addr;
-    int sockfd = init_connection(&jetson_addr, JETSON_ADDRESS, RECV_PORT);
-
-    if (test_connection(sockfd) == CONNECT_FAIL) {
+    if (test_connection(&jetson_connection) == CONNECT_FAIL) {
         throw std::runtime_error("Connection to jetson timed out");
     }
 
-    pthread_t listener_tid, motor_runner_tid, emergency_reverse_tid;
-    pthread_create(&listener_tid, NULL, motor_listener, &sockfd);
-    pthread_create(&motor_runner_tid, NULL, motor_runner, &ev3);
-    pthread_create(&emergency_reverse_tid, NULL, emergency_reverse, &ev3);
-
-    struct sched_param param;
-    param.sched_priority = EMERGENCY_THREAD_PRIORITY;
-    if (pthread_setschedparam(emergency_reverse_tid, SCHED_FIFO, &param) != 0) {
-        std::cerr << "Failed to set realtime priority for emergency_reverse" << std::endl;
-    }
-
-    pthread_t audio_receiver_tid, audio_player_tid;
-    pthread_create(&audio_receiver_tid, NULL, audio_receiver, NULL);
-    pthread_create(&audio_player_tid, NULL, audio_player, NULL);
+    TaskManager task_manager;
+    task_manager.start(&jetson_connection, &ev3);
 
     BatteryReadings battery;
     SensorPacket pkt;
 
     while (running.load()) {
         pkt.header = 0x00 | (PORT_MASK & (ev3.getMask(SENSOR) << PORT_SHIFT)) | (GYRO_MASK & (GYRO_MODE << GYRO_SHIFT));
-        pkt.ultrasonic = (uint8_t) (ev3.readSensor(ULTRASONIC) / 10);
-        pkt.color = (uint8_t) (ev3.readSensor(COLOR));
-        pkt.ir_prox = (uint8_t) ev3.readSensor(INFRARED, IR_PROX);
-        pkt.ir_angle = (int8_t) ev3.readSensor(INFRARED, IR_ANGLE);
+        pkt.ultrasonic = static_cast<uint8_t>(ev3.readSensor(ULTRASONIC) / 10);
+        pkt.color = static_cast<uint8_t>(ev3.readSensor(COLOR));
+        pkt.ir_prox = static_cast<uint8_t>(ev3.readSensor(INFRARED, IR_PROX));
+        pkt.ir_angle = static_cast<int8_t>(ev3.readSensor(INFRARED, IR_ANGLE));
 
         battery = ev3.readBattery();
         pkt.battery = encode_battery(battery);
 
         if (pkt.color <= GROUNDED_THRESHOLD) {
             grounded.store(false, std::memory_order_release);
-            pthread_mutex_lock(&stop_mutex);
-            pthread_cond_signal(&stop_cond);
-            pthread_mutex_unlock(&stop_mutex);
+            {
+                std::lock_guard<std::mutex> lock(stop_mutex);
+                stop_cond.notify_one(); 
+            }
         }
         else {
             grounded.store(true, std::memory_order_release);
         }
 
-        pack_sensor_data(&pkt, (float) ev3.readSensor(GYRO));
-        send_sensor_packet(sockfd, &pkt);
+        Connection::packSensorData(&pkt, static_cast<float>(ev3.readSensor(GYRO)));
+        jetson_connection.sendSensorPacket(&pkt);
         for (size_t i = 0; i < SLOWDOWN; i++) usleep(SLEEP_TIME_U);
     }
 
-    pthread_join(listener_tid, NULL);
-    pthread_join(motor_runner_tid, NULL);
-    pthread_join(emergency_reverse_tid, NULL);
-    pthread_join(audio_receiver_tid, NULL);
-    pthread_join(audio_player_tid, NULL);
-
-    sem_destroy(&queue_sem);
-    pthread_mutex_destroy(&stop_mutex);
-    close(sockfd);
+    task_manager.joinAll();
 }

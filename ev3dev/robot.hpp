@@ -52,7 +52,7 @@ inline constexpr uint8_t MOTOR_C_MASK = 0x02; //0b0000 0010
 inline constexpr uint8_t MOTOR_D_MASK = 0x01; //0b0000 0001
 
 inline constexpr uint8_t TREADS = 0x06; //0b0000 0110
-inline constexpr uint16_t REVERSE_TIME = 1500; //1500
+inline constexpr uint16_t REVERSE_TIME = 750; //1500
 inline constexpr int8_t MAX_SPEED_REVERSE = -128; 
 
 inline constexpr uint8_t SENSOR_MASK = 0x0F;
