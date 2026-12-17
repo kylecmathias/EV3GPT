@@ -1,4 +1,4 @@
-# EV3GPT — Ω Bot v3
+# EV3GPT
 *Active Development — Core EV3 firmware complete, Jetson AI pipeline in progress*
 
 Ω Bot is an autonomous robot series built iteratively across three versions. v1 was a basic EV3 tank with a control loop. v2 added Bluetooth and a camera for wireless control. v3 — EV3GPT — offloads all AI and perception to an NVIDIA Jetson Orin Nano, turning the EV3 into an intelligent autonomous platform.
